@@ -1,5 +1,6 @@
 {
   "rewrites": [
+    { "source": "/api/:path*", "destination": "https://attendance-app-backend-l075.onrender.com/:path*" },
     { "source": "/(.*)", "destination": "/" }
   ]
 }

@@ -2,13 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { BrowserQRCodeReader } from '@zxing/browser'
 import './App.css'
 
-const API =
-  import.meta.env.VITE_API_URL ||
-  (typeof window !== 'undefined' &&
-  window.location.hostname !== 'localhost' &&
-  window.location.hostname !== '127.0.0.1'
-    ? 'https://attendance-app-backend-l075.onrender.com'
-    : 'http://127.0.0.1:8000')
+const IS_LOCAL_FRONTEND =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+const API = IS_LOCAL_FRONTEND
+  ? import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+  : '/api'
 
 // --- SVG Icons Helper ---
 function Icon({ name, size = 18, className = '' }) {
