@@ -13,7 +13,7 @@ from passlib.context import CryptContext
 from pydantic import BaseModel, Field
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint, create_engine, or_, text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint, and_, create_engine, or_, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import NullPool
 
@@ -274,6 +274,7 @@ class Token(BaseModel):
     token_type: str = "bearer"
     role: str
     name: str
+    user_id: int
 
 class UserIn(BaseModel):
     name: str
@@ -541,7 +542,7 @@ def login(data: Login, s: Session = Depends(db)):
     if not user or not user.active or not pwd.verify(data.password, user.password_hash):
         raise HTTPException(401, "Invalid email or password")
     token = jwt.encode({"sub": str(user.id), "exp": datetime.now(timezone.utc) + timedelta(minutes=180)}, SECRET_KEY, algorithm=ALGORITHM)
-    return {"access_token": token, "role": user.role, "name": user.name}
+    return {"access_token": token, "role": user.role, "name": user.name, "user_id": user.id}
 
 
 # --- ADMIN ENDPOINTS ---
@@ -570,7 +571,7 @@ def admin_users(s: Session = Depends(db), _: User = Depends(require(Role.ADMIN))
             "device_bound_at": x.device_bound_at,
             "active": x.active,
         }
-        for x in s.query(User).filter_by(active=True).order_by(User.role, User.name)
+        for x in s.query(User).order_by(User.role, User.name)
     ]
 
 @app.post("/admin/users")
@@ -739,27 +740,64 @@ def delete_user(user_id: int, s: Session = Depends(db), admin: User = Depends(re
     user = s.get(User, user_id)
     if not user:
         raise HTTPException(404, "User not found")
-    if not user.active:
-        raise HTTPException(404, "Active user not found")
 
-    # Preserve attendance and audit history that references this account.
-    # Close any sessions owned by a removed teacher so no new check-ins can
-    # be recorded against their account.
-    if user.role == Role.TEACHER.value:
-        s.query(AttendanceSession).filter_by(teacher_id=user_id, active=True).update(
-            {AttendanceSession.active: False}, synchronize_session=False
-        )
-    user.active = False
+    # Permanently remove records that reference this account, in FK-safe order.
+    # When deleting a teacher, also remove courses they own and all records
+    # attached to those courses. When deleting a student, preserve courses and
+    # sessions but remove that student's attendance and enrollments.
+    course_ids = [row[0] for row in s.query(Course.id).filter_by(teacher_id=user_id).all()]
+    session_scope = [AttendanceSession.teacher_id == user_id]
+    if course_ids:
+        session_scope.append(AttendanceSession.course_id.in_(course_ids))
+    session_ids = [row[0] for row in s.query(AttendanceSession.id).filter(or_(*session_scope)).all()]
+
+    attendance_scope = [Attendance.student_id == user_id]
+    if session_ids:
+        attendance_scope.append(Attendance.session_id.in_(session_ids))
+    attendance_ids = [row[0] for row in s.query(Attendance.id).filter(or_(*attendance_scope)).all()]
+
+    attendance_deleted = s.query(Attendance).filter(or_(*attendance_scope)).delete(synchronize_session=False)
+
+    audit_scope = [
+        AuditLog.user_id == user_id,
+        and_(AuditLog.target_type == "user", AuditLog.target_id == user_id),
+    ]
+    if session_ids:
+        audit_scope.append(and_(AuditLog.target_type == "attendance_session", AuditLog.target_id.in_(session_ids)))
+    if attendance_ids:
+        audit_scope.append(and_(AuditLog.target_type == "attendance", AuditLog.target_id.in_(attendance_ids)))
+    s.query(AuditLog).filter(or_(*audit_scope)).delete(synchronize_session=False)
+
+    sessions_deleted = 0
+    if session_ids:
+        sessions_deleted = s.query(AttendanceSession).filter(AttendanceSession.id.in_(session_ids)).delete(synchronize_session=False)
+
+    timetable_deleted = 0
+    enrollments_deleted = s.query(Enrollment).filter(Enrollment.student_id == user_id).delete(synchronize_session=False)
+    if course_ids:
+        timetable_deleted = s.query(TimetableSlot).filter(TimetableSlot.course_id.in_(course_ids)).delete(synchronize_session=False)
+        enrollments_deleted += s.query(Enrollment).filter(Enrollment.course_id.in_(course_ids)).delete(synchronize_session=False)
+        s.query(Course).filter(Course.id.in_(course_ids)).delete(synchronize_session=False)
+
+    s.query(Notification).filter_by(student_id=user_id).delete(synchronize_session=False)
+    deleted_role = user.role
+    s.delete(user)
     log_audit(
         s,
-        action="USER_DEACTIVATE",
+        action="USER_DELETE",
         target_type="user",
-        target_id=user_id,
-        details=f"Admin {admin.name} deactivated {user.role} {user.name} ({user.email}); records retained",
+        details=f"Admin {admin.name} permanently deleted a {deleted_role} account and associated records",
         user_id=admin.id,
     )
     s.commit()
-    return {"message": f"{user.name}'s account was deactivated. Attendance history was preserved."}
+    return {
+        "message": "Account and associated records permanently deleted.",
+        "deleted_courses": len(course_ids),
+        "deleted_sessions": sessions_deleted,
+        "deleted_attendance": attendance_deleted,
+        "deleted_enrollments": enrollments_deleted,
+        "deleted_timetable_slots": timetable_deleted,
+    }
 
 @app.get("/admin/classrooms")
 def classrooms(s: Session = Depends(db), _: User = Depends(require(Role.ADMIN))):

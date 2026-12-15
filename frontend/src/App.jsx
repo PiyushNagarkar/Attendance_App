@@ -313,10 +313,25 @@ function startParallelGPS({ onProgress, onUsableFix, onFinish, onError, timeoutM
   return cleanup
 }
 
+function getStoredUserId() {
+  const savedId = localStorage.getItem('attendance_user_id')
+  if (savedId) return savedId
+  try {
+    const token = localStorage.getItem('attendance_token')
+    if (!token) return ''
+    const encodedPayload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const payload = JSON.parse(atob(encodedPayload.padEnd(Math.ceil(encodedPayload.length / 4) * 4, '=')))
+    return String(payload.sub || '')
+  } catch {
+    return ''
+  }
+}
+
 function App() {
   const [token, setToken] = useState(localStorage.getItem('attendance_token') || '')
   const [role, setRole] = useState(localStorage.getItem('attendance_role') || '')
   const [name, setName] = useState(localStorage.getItem('attendance_name') || '')
+  const [currentUserId, setCurrentUserId] = useState(getStoredUserId)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [notice, setNotice] = useState({ text: '', type: 'info' })
@@ -441,12 +456,14 @@ function App() {
         attendance_token: data.access_token,
         attendance_role: data.role,
         attendance_name: data.name,
+        attendance_user_id: String(data.user_id),
       })) {
         localStorage.setItem(k, v)
       }
       setToken(data.access_token)
       setRole(data.role)
       setName(data.name)
+      setCurrentUserId(String(data.user_id))
       showNotice(`Welcome back, ${data.name}! Signed in as ${data.role}.`, 'success')
     } catch (e) {
       showNotice(e.message, 'error')
@@ -459,6 +476,7 @@ function App() {
     setToken('')
     setRole('')
     setName('')
+    setCurrentUserId('')
     setSession(null)
     showNotice('Successfully signed out of portal.', 'info')
   }
@@ -833,7 +851,7 @@ function App() {
             </div>
           </div>
         ) : role === 'admin' ? (
-          <CollegeAdminPortal request={request} showNotice={showNotice} />
+          <CollegeAdminPortal request={request} showNotice={showNotice} currentUserId={currentUserId} />
         ) : role === 'teacher' ? (
           <CollegeFacultyPortal
             courses={courses}
@@ -893,7 +911,7 @@ function App() {
 // =========================================================================
 // 1. COLLEGE ADMIN MANAGEMENT PORTAL
 // =========================================================================
-function CollegeAdminPortal({ request, showNotice }) {
+function CollegeAdminPortal({ request, showNotice, currentUserId }) {
   const [tab, setTab] = useState('overview')
   const [dashboard, setDashboard] = useState(null)
   const [users, setUsers] = useState([])
@@ -1055,10 +1073,17 @@ function CollegeAdminPortal({ request, showNotice }) {
   }
 
   const handleDeleteUser = async (id, name) => {
-    if (!window.confirm(`Remove "${name}" from the active directory? Their sign-in will be disabled, and attendance history will be preserved.`)) return
+    const member = users.find((user) => user.id === id)
+    const role = member?.role
+    const relatedData = role === 'teacher'
+      ? 'This also permanently deletes courses assigned to them, those courses’ sessions, timetable entries, enrollments, and attendance records from those sessions.'
+      : role === 'student'
+      ? 'This also permanently deletes their enrollments, attendance marks, notifications, and account-related audit history.'
+      : 'This also permanently deletes audit history associated with this account.'
+    if (!window.confirm(`Permanently delete "${name}"? ${relatedData} This cannot be undone.`)) return
     try {
       const result = await request(`/admin/users/${id}`, { method: 'DELETE' })
-      showNotice(result.message || `Removed ${name} from the active directory.`, 'info')
+      showNotice(`${result.message} Removed ${result.deleted_courses || 0} courses, ${result.deleted_sessions || 0} sessions, and ${result.deleted_attendance || 0} attendance records.`, 'info')
       loadAll()
     } catch (err) {
       showNotice(err.message, 'error')
@@ -1548,13 +1573,14 @@ function CollegeAdminPortal({ request, showNotice }) {
                       <td>{u.email}</td>
                       <td>
                         <span className={`role-badge badge-${u.role}`}>{u.role}</span>
+                        {!u.active && <div className="id-sub">Inactive account</div>}
                       </td>
                       <td className="text-right">
-                        {u.role !== 'admin' && (
+                        {String(u.id) !== String(currentUserId) ? (
                           <button className="btn-action-danger" onClick={() => handleDeleteUser(u.id, u.name)}>
                             <Icon name="trash" size={14} />
                           </button>
-                        )}
+                        ) : <span className="id-sub">Signed-in account</span>}
                       </td>
                     </tr>
                   ))}
