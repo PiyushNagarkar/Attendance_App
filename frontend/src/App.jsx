@@ -400,14 +400,19 @@ function App() {
   }
 
   const request = async (path, options = {}) => {
-    const response = await fetch(`${API}${path}`, {
-      ...options,
-      headers: {
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...options.headers,
-      },
-    })
+    let response
+    try {
+      response = await fetch(`${API}${path}`, {
+        ...options,
+        headers: {
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...options.headers,
+        },
+      })
+    } catch {
+      throw new Error('Could not reach the backend. It may be waking up, unavailable, or blocked by the network. Wait about a minute and retry; if it continues, check the Render service.')
+    }
     const type = response.headers.get('content-type') || ''
     const data = type.includes('application/json') ? await response.json() : await response.blob()
     if (!response.ok) throw new Error(data.detail || 'Something went wrong')
@@ -1126,6 +1131,14 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
       },
       onFinish: (fix) => {
         const acc = fix.accuracy
+        if (acc > 25) {
+          setActiveCornerIndex(null)
+          showNotice(
+            `GPS accuracy is ±${acc.toFixed(1)}m, which is too imprecise to save this corner. Enable Precise Location and retry from a phone near a window or outdoors; the corner needs ±25m accuracy or better.`,
+            'warning'
+          )
+          return
+        }
         setRoomForm((prev) => {
           const updated = [...prev.corners]
           updated[index] = {
