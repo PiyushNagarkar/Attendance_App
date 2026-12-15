@@ -2530,16 +2530,23 @@ function CollegeStudentPortal(p) {
           )}
 
           {p.locationStatus === 'ready' && (
-            <div className="concise-status-pill status-ready">
-              <Icon name="check" size={14} />
-              <span>Location ready (±{p.locationFix?.accuracy?.toFixed(1)}m in {p.locationFix?.acquisitionTimeMs}ms)</span>
-            </div>
+            Number(p.locationFix?.accuracy) > 25 ? (
+              <div className="concise-status-pill status-warning">
+                <Icon name="shield" size={14} />
+                <span>GPS accuracy is ±{p.locationFix.accuracy.toFixed(1)}m. Turn on Precise/High Accuracy Location and try near a window or outdoors for a better check-in.</span>
+              </div>
+            ) : (
+              <div className="concise-status-pill status-ready">
+                <Icon name="check" size={14} />
+                <span>Location ready (±{p.locationFix?.accuracy?.toFixed(1)}m in {p.locationFix?.acquisitionTimeMs}ms)</span>
+              </div>
+            )
           )}
 
           {(p.locationStatus === 'error' || p.locationError) && (
             <div className="concise-status-pill status-warning">
               <Icon name="shield" size={14} />
-              <span>Location unavailable: {p.locationError || 'Signal lost'}. Teacher review enabled.</span>
+              <span>Location unavailable: {p.locationError || 'Signal lost'}. Allow location access for this site and turn on device Location and Precise/High Accuracy Location. Teacher review enabled.</span>
             </div>
           )}
         </div>

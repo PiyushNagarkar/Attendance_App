@@ -94,6 +94,8 @@ class Classroom(Base):
     floor: Mapped[int]
     latitude: Mapped[float] = mapped_column(Float)
     longitude: Mapped[float] = mapped_column(Float)
+    # Kept for compatibility with older Supabase schemas where radius_m is NOT NULL.
+    radius_m: Mapped[float] = mapped_column(Float, default=50.0)
     corners_json: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
     buffer_m: Mapped[float] = mapped_column(Float, default=5.0)
 
@@ -874,6 +876,12 @@ def classroom(data: ClassroomIn, s: Session = Depends(db), _: User = Depends(req
     avg_lat = sum(c.lat for c in data.corners) / 4.0
     avg_lng = sum(c.lng for c in data.corners) / 4.0
     corners_payload = [{"lat": c.lat, "lng": c.lng} for c in data.corners]
+    # Legacy circular geofence field is still NOT NULL in existing databases.
+    # Use a radius that encloses the whole rectangular perimeter plus its buffer.
+    radius_m = max(
+        calculate_geofence_distance(c.lat, c.lng, corners_payload)[0]
+        for c in data.corners
+    ) + data.buffer_m
 
     row = Classroom(
         building=data.building,
@@ -881,6 +889,7 @@ def classroom(data: ClassroomIn, s: Session = Depends(db), _: User = Depends(req
         floor=data.floor,
         latitude=avg_lat,
         longitude=avg_lng,
+        radius_m=radius_m,
         corners_json=json.dumps(corners_payload),
         buffer_m=data.buffer_m,
     )
