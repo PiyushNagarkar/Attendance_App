@@ -1131,14 +1131,6 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
       },
       onFinish: (fix) => {
         const acc = fix.accuracy
-        if (acc > 25) {
-          setActiveCornerIndex(null)
-          showNotice(
-            `GPS accuracy is ±${acc.toFixed(1)}m, which is too imprecise to save this corner. Enable Precise Location and retry from a phone near a window or outdoors; the corner needs ±25m accuracy or better.`,
-            'warning'
-          )
-          return
-        }
         setRoomForm((prev) => {
           const updated = [...prev.corners]
           updated[index] = {
@@ -1150,17 +1142,24 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
           return { ...prev, corners: updated }
         })
         setActiveCornerIndex(null)
-        showNotice(
-          `✓ Corner ${index + 1} Locked: ${fix.latitude.toFixed(6)}, ${fix.longitude.toFixed(6)} (±${acc.toFixed(1)}m precision)`,
-          'success'
-        )
+        if (acc > 25) {
+          showNotice(
+            `Corner ${index + 1} captured with low accuracy (±${acc.toFixed(1)}m). Turn on High Accuracy/Precise Location for a better point. You can still save it.`,
+            'warning'
+          )
+        } else {
+          showNotice(
+            `✓ Corner ${index + 1} captured: ${fix.latitude.toFixed(6)}, ${fix.longitude.toFixed(6)} (±${acc.toFixed(1)}m accuracy)`,
+            'success'
+          )
+        }
       },
       onError: (err) => {
         setActiveCornerIndex(null)
         const message = err.code === 1
-          ? 'Location permission is blocked. Allow location access for this site in your browser settings.'
+          ? 'Location permission is blocked. Allow location access for this site in your browser settings, then turn on High Accuracy/Precise Location.'
           : err.code === 2
-          ? 'This device could not determine its location. Turn on device Location and try near a window or outdoors.'
+          ? 'This device could not determine its location. Turn on device Location and High Accuracy/Precise Location, then try near a window or outdoors.'
           : err.code === 3 || /timed out/i.test(err.message)
           ? 'No location fix arrived within 15 seconds. Turn on Precise/High Accuracy location and try on a phone near a window or outdoors.'
           : err.message
@@ -1761,8 +1760,16 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
                         <span className="corner-label-text">{corner.label}</span>
                         {corner.lat && corner.lng ? (
                           <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
-                            <span className="status-tag status-present">✓ Locked</span>
-                            {corner.accuracy && <span className="accuracy-pill-tag">±{corner.accuracy}m</span>}
+                            {Number(corner.accuracy) > 25 ? (
+                              <span className="status-tag status-late">Captured · low accuracy</span>
+                            ) : (
+                              <span className="status-tag status-present">✓ Captured</span>
+                            )}
+                            {corner.accuracy && (
+                              <span className={`accuracy-pill-tag ${Number(corner.accuracy) > 25 ? 'accuracy-pill-low' : ''}`}>
+                                ±{corner.accuracy}m
+                              </span>
+                            )}
                           </div>
                         ) : (
                           <span className="status-tag status-late">Pending</span>

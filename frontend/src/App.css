@@ -1949,6 +1949,11 @@ input:focus, select:focus {
   border-radius: 4px;
 }
 
+.accuracy-pill-tag.accuracy-pill-low {
+  color: #b45309;
+  background: #fffbeb;
+}
+
 .gps-pulse-ring {
   display: inline-block;
   width: 12px;
