@@ -413,8 +413,28 @@ function App() {
       throw new Error('Could not reach the backend. It may be waking up, unavailable, or blocked by the network. Wait about a minute and retry; if it continues, check the Render service.')
     }
     const type = response.headers.get('content-type') || ''
-    const data = type.includes('application/json') ? await response.json() : await response.blob()
-    if (!response.ok) throw new Error(data.detail || 'Something went wrong')
+    let data
+    if (type.includes('application/json')) {
+      data = await response.json().catch(() => null)
+    } else if (response.ok) {
+      data = await response.blob()
+    } else {
+      const body = await response.text().catch(() => '')
+      try {
+        data = JSON.parse(body)
+      } catch {
+        data = body
+      }
+    }
+    if (!response.ok) {
+      const detail = data?.detail ?? data?.message ?? data?.error ?? data
+      const message = Array.isArray(detail)
+        ? detail.map((item) => item?.msg || String(item)).join('; ')
+        : typeof detail === 'string'
+        ? detail.trim().slice(0, 300)
+        : ''
+      throw new Error(message || `Request failed (${response.status}${response.statusText ? ` ${response.statusText}` : ''}). Please try again.`)
+    }
     return data
   }
 
