@@ -1117,10 +1117,10 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
   // 4-Corner Geolocation capture handler with multi-sample satellite lock
   const handleCaptureCorner = (index) => {
     setActiveCornerIndex(index)
-    showNotice(`Stand at Corner ${index + 1}... Locking GPS satellites (3-4s)...`, 'info')
+    showNotice(`Stand at Corner ${index + 1} and hold still while the device finds your location (up to 15 seconds)...`, 'info')
 
     startParallelGPS({
-      timeoutMs: 4500,
+      timeoutMs: 15000,
       onProgress: (info) => {
         showNotice(`Corner ${index + 1}: Sampling fix #${info.sampleCount} (Accuracy: ±${info.accuracy.toFixed(1)}m)...`, 'info')
       },
@@ -1144,7 +1144,14 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
       },
       onError: (err) => {
         setActiveCornerIndex(null)
-        showNotice(`GPS Capture Error: ${err.message}`, 'error')
+        const message = err.code === 1
+          ? 'Location permission is blocked. Allow location access for this site in your browser settings.'
+          : err.code === 2
+          ? 'This device could not determine its location. Turn on device Location and try near a window or outdoors.'
+          : err.code === 3 || /timed out/i.test(err.message)
+          ? 'No location fix arrived within 15 seconds. Turn on Precise/High Accuracy location and try on a phone near a window or outdoors.'
+          : err.message
+        showNotice(`GPS Capture Error: ${message}`, 'error')
       },
     })
   }
