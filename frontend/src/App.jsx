@@ -909,6 +909,8 @@ function CollegeAdminPortal({ request, showNotice }) {
   const [tab, setTab] = useState('overview')
   const [dashboard, setDashboard] = useState(null)
   const [users, setUsers] = useState([])
+  const [usersLoading, setUsersLoading] = useState(true)
+  const [usersLoadError, setUsersLoadError] = useState('')
   const [classrooms, setClassrooms] = useState([])
   const [courses, setCourses] = useState([])
   const [enrollments, setEnrollments] = useState([])
@@ -940,30 +942,44 @@ function CollegeAdminPortal({ request, showNotice }) {
   const [enrollForm, setEnrollForm] = useState({ course_id: '', student_id: '' })
 
   const loadAll = async () => {
-    try {
-      const [d, u, cl, co, en] = await Promise.all([
-        request('/admin/dashboard'),
-        request('/admin/users'),
-        request('/admin/classrooms'),
-        request('/admin/courses'),
-        request('/admin/enrollments'),
-      ])
-      setDashboard(d)
+    setUsersLoading(true)
+    const paths = [
+      '/admin/dashboard',
+      '/admin/users',
+      '/admin/classrooms',
+      '/admin/courses',
+      '/admin/enrollments',
+    ]
+    const labels = ['dashboard', 'user directory', 'classrooms', 'courses', 'enrollments']
+    const results = await Promise.allSettled(paths.map((path) => request(path)))
+    const values = results.map((result) => result.status === 'fulfilled' ? result.value : undefined)
+    const [d, u, cl, co, en] = values
+
+    if (d !== undefined) setDashboard(d)
+    if (u !== undefined) {
       setUsers(u)
-      setClassrooms(cl)
-      setCourses(co)
-      setEnrollments(en)
-
-      const teachers = u.filter((x) => x.role === 'teacher')
-      const students = u.filter((x) => x.role === 'student')
-
-      if (cl[0] && !courseForm.classroom_id) setCourseForm((prev) => ({ ...prev, classroom_id: String(cl[0].id) }))
-      if (teachers[0] && !courseForm.teacher_id) setCourseForm((prev) => ({ ...prev, teacher_id: String(teachers[0].id) }))
-      if (co[0] && !enrollForm.course_id) setEnrollForm((prev) => ({ ...prev, course_id: String(co[0].id) }))
-      if (students[0] && !enrollForm.student_id) setEnrollForm((prev) => ({ ...prev, student_id: String(students[0].id) }))
-    } catch (e) {
-      showNotice(e.message, 'error')
+      setUsersLoadError('')
+    } else {
+      setUsersLoadError(results[1].reason?.message || 'The user directory could not be loaded.')
     }
+    if (cl !== undefined) setClassrooms(cl)
+    if (co !== undefined) setCourses(co)
+    if (en !== undefined) setEnrollments(en)
+
+    const teachers = u?.filter((x) => x.role === 'teacher') || []
+    const students = u?.filter((x) => x.role === 'student') || []
+    if (cl?.[0] && !courseForm.classroom_id) setCourseForm((prev) => ({ ...prev, classroom_id: String(cl[0].id) }))
+    if (teachers[0] && !courseForm.teacher_id) setCourseForm((prev) => ({ ...prev, teacher_id: String(teachers[0].id) }))
+    if (co?.[0] && !enrollForm.course_id) setEnrollForm((prev) => ({ ...prev, course_id: String(co[0].id) }))
+    if (students[0] && !enrollForm.student_id) setEnrollForm((prev) => ({ ...prev, student_id: String(students[0].id) }))
+
+    const failures = results
+      .map((result, index) => result.status === 'rejected'
+        ? `${labels[index]}: ${result.reason?.message || 'request failed'}`
+        : null)
+      .filter(Boolean)
+    if (failures.length) showNotice(`Some admin data could not be loaded — ${failures.join('; ')}`, 'error')
+    setUsersLoading(false)
   }
 
   useEffect(() => {
@@ -1501,7 +1517,7 @@ function CollegeAdminPortal({ request, showNotice }) {
             <div className="panel-header-with-search">
               <div>
                 <span className="subhead-pill">DIRECTORY</span>
-                <h3>Campus Directory ({users.length})</h3>
+                <h3>Campus Directory ({usersLoading ? '…' : usersLoadError ? 'unavailable' : users.length})</h3>
               </div>
               <div className="search-box">
                 <Icon name="search" size={16} />
@@ -1524,7 +1540,13 @@ function CollegeAdminPortal({ request, showNotice }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredUsers.map((u) => (
+                  {usersLoading ? (
+                    <tr><td colSpan={4}>Loading registered accounts…</td></tr>
+                  ) : usersLoadError ? (
+                    <tr><td colSpan={4}>Could not load the directory: {usersLoadError}</td></tr>
+                  ) : filteredUsers.length === 0 ? (
+                    <tr><td colSpan={4}>{searchQuery ? 'No accounts match your search.' : 'No accounts are registered yet.'}</td></tr>
+                  ) : filteredUsers.map((u) => (
                     <tr key={u.id}>
                       <td>
                         <div className="user-cell">
