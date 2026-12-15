@@ -158,6 +158,34 @@ function getOrCreateDeviceId() {
   }
 }
 
+function parseCsvMatrix(text) {
+  const rows = []
+  let row = []
+  let cell = ''
+  let quoted = false
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i]
+    if (char === '"') {
+      if (quoted && text[i + 1] === '"') {
+        cell += '"'
+        i += 1
+      } else quoted = !quoted
+    } else if (char === ',' && !quoted) {
+      row.push(cell.trim())
+      cell = ''
+    } else if ((char === '\n' || char === '\r') && !quoted) {
+      if (char === '\r' && text[i + 1] === '\n') i += 1
+      row.push(cell.trim())
+      if (row.some(Boolean)) rows.push(row)
+      row = []
+      cell = ''
+    } else cell += char
+  }
+  row.push(cell.trim())
+  if (row.some(Boolean)) rows.push(row)
+  return rows
+}
+
 // Haversine distance in meters between two coordinates
 function haversineDistM(lat1, lon1, lat2, lon2) {
   const R = 6371000
@@ -743,10 +771,6 @@ function App() {
           </div>
 
           <div className="nav-right">
-            <div className="semester-tag">
-              <span className="live-dot"></span> Academic Year 2025–26 (Semester 2)
-            </div>
-
             {token && (
               <div className="user-profile-chip">
                 <div className="avatar-circle">{name.charAt(0).toUpperCase()}</div>
@@ -920,6 +944,10 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
   const [classrooms, setClassrooms] = useState([])
   const [courses, setCourses] = useState([])
   const [enrollments, setEnrollments] = useState([])
+  const [enrollSubTab, setEnrollSubTab] = useState('single')
+  const [bulkEnrollEmails, setBulkEnrollEmails] = useState([])
+  const [bulkEnrollCourseId, setBulkEnrollCourseId] = useState('')
+  const [bulkEnrollBusy, setBulkEnrollBusy] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCourseFilter, setSelectedCourseFilter] = useState('all')
 
@@ -977,6 +1005,7 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
     if (cl?.[0] && !courseForm.classroom_id) setCourseForm((prev) => ({ ...prev, classroom_id: String(cl[0].id) }))
     if (teachers[0] && !courseForm.teacher_id) setCourseForm((prev) => ({ ...prev, teacher_id: String(teachers[0].id) }))
     if (co?.[0] && !enrollForm.course_id) setEnrollForm((prev) => ({ ...prev, course_id: String(co[0].id) }))
+    if (co?.[0] && !bulkEnrollCourseId) setBulkEnrollCourseId(String(co[0].id))
     if (students[0] && !enrollForm.student_id) setEnrollForm((prev) => ({ ...prev, student_id: String(students[0].id) }))
 
     const failures = results
@@ -1246,6 +1275,55 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
       loadAll()
     } catch (err) {
       showNotice(err.message, 'error')
+    }
+  }
+
+  const handleEnrollmentCsvUpload = async (event) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    try {
+      const rows = parseCsvMatrix(await file.text())
+      if (!rows.length) throw new Error('The CSV file is empty.')
+      const header = rows[0].map((value) => value.toLowerCase().replace(/[\s-]+/g, '_'))
+      const emailColumn = header.findIndex((value) => ['email', 'student_email', 'institutional_email'].includes(value))
+      const hasHeader = emailColumn >= 0
+      const column = hasHeader ? emailColumn : 0
+      const emails = [...new Set(rows.slice(hasHeader ? 1 : 0).map((row) => (row[column] || '').trim().toLowerCase()).filter(Boolean))]
+      if (!emails.length) throw new Error('No student email addresses were found. Use a student_email column or put emails in the first column.')
+      setBulkEnrollEmails(emails)
+      showNotice(`Loaded ${emails.length} unique email address${emails.length === 1 ? '' : 'es'} from CSV.`, 'success')
+    } catch (err) {
+      setBulkEnrollEmails([])
+      showNotice(err.message || 'Could not read this CSV file.', 'error')
+    }
+    event.target.value = ''
+  }
+
+  const handleDownloadEnrollmentTemplate = () => {
+    const csv = 'student_email\nstudent1@university.edu\nstudent2@university.edu\n'
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'student-enrollment-template.csv'
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const handleBulkEnroll = async () => {
+    if (!bulkEnrollCourseId || !bulkEnrollEmails.length) return
+    setBulkEnrollBusy(true)
+    try {
+      const result = await request('/admin/enrollments/bulk', {
+        method: 'POST',
+        body: JSON.stringify({ course_id: Number(bulkEnrollCourseId), student_emails: bulkEnrollEmails }),
+      })
+      showNotice(result.message || `Enrolled ${result.created} students; skipped ${result.skipped}.`, 'success')
+      setBulkEnrollEmails([])
+      await loadAll()
+    } catch (err) {
+      showNotice(err.message, 'error')
+    } finally {
+      setBulkEnrollBusy(false)
     }
   }
 
@@ -1949,6 +2027,12 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
       {tab === 'enrollments' && (
         <div className="portal-content two-col-layout">
           <div className="form-panel card">
+            <div className="sub-tab-switcher" role="tablist" aria-label="Enrollment method">
+              <button type="button" className={`sub-tab-btn ${enrollSubTab === 'single' ? 'active' : ''}`} onClick={() => setEnrollSubTab('single')}>Single</button>
+              <button type="button" className={`sub-tab-btn ${enrollSubTab === 'bulk' ? 'active' : ''}`} onClick={() => setEnrollSubTab('bulk')}>Bulk CSV</button>
+            </div>
+            {enrollSubTab === 'single' ? (
+              <>
             <div className="panel-header">
               <span className="subhead-pill">STUDENT ROSTER</span>
               <h3>Enroll Student</h3>
@@ -1992,6 +2076,47 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
                 <Icon name="plus" size={16} /> Enroll Student in Course
               </button>
             </form>
+              </>
+            ) : (
+              <>
+                <div className="panel-header">
+                  <span className="subhead-pill">BATCH ENROLLMENT</span>
+                  <h3>Enroll Students from CSV</h3>
+                  <p>Enroll existing student accounts in one course using their email addresses.</p>
+                </div>
+                <div className="bulk-template-bar">
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={handleDownloadEnrollmentTemplate}>
+                    <Icon name="download" size={14} /> Download CSV Template
+                  </button>
+                </div>
+                <div className="styled-form">
+                  <div className="input-group">
+                    <label>Select Course</label>
+                    <select value={bulkEnrollCourseId} onChange={(e) => setBulkEnrollCourseId(e.target.value)} required>
+                      <option value="">Select Course</option>
+                      {courses.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name} ({c.section})</option>)}
+                    </select>
+                  </div>
+                  <div className="input-group">
+                    <label>Upload student email CSV</label>
+                    <input type="file" accept=".csv,text/csv" onChange={handleEnrollmentCsvUpload} className="file-input-styled" />
+                    <small>Use a <code>student_email</code> column, or put one email per row in the first column.</small>
+                  </div>
+                  {bulkEnrollEmails.length > 0 && (
+                    <div className="bulk-preview-summary">
+                      <strong>📋 {bulkEnrollEmails.length} unique student emails ready</strong>
+                      <div className="mini-preview-list">
+                        {bulkEnrollEmails.slice(0, 5).map((email) => <div key={email} className="preview-row"><span>{email}</span></div>)}
+                        {bulkEnrollEmails.length > 5 && <div className="more-count">...and {bulkEnrollEmails.length - 5} more</div>}
+                      </div>
+                    </div>
+                  )}
+                  <button type="button" className="btn btn-primary btn-block" onClick={handleBulkEnroll} disabled={!bulkEnrollCourseId || !bulkEnrollEmails.length || bulkEnrollBusy}>
+                    {bulkEnrollBusy ? '⏳ Enrolling...' : `Enroll ${bulkEnrollEmails.length || ''} Students`}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
 
           <div className="table-panel card">

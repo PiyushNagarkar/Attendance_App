@@ -323,6 +323,10 @@ class EnrollmentIn(BaseModel):
     student_id: int
     course_id: int
 
+class BulkEnrollmentIn(BaseModel):
+    course_id: int
+    student_emails: list[str] = Field(min_length=1, max_length=5000)
+
 class SessionIn(BaseModel):
     course_id: int
     duration_minutes: int = Field(default=10, ge=1, le=180)
@@ -963,6 +967,49 @@ def enroll(data: EnrollmentIn, s: Session = Depends(db), _: User = Depends(requi
     s.add(row)
     s.commit()
     return {"id": row.id}
+
+@app.post("/admin/enrollments/bulk")
+def bulk_enroll(data: BulkEnrollmentIn, s: Session = Depends(db), admin: User = Depends(require(Role.ADMIN))):
+    course = s.get(Course, data.course_id)
+    if not course:
+        raise HTTPException(404, "Course not found")
+
+    created = 0
+    skipped = 0
+    invalid = []
+    seen = set()
+    for raw_email in data.student_emails:
+        email = raw_email.strip().lower()
+        if not email or email in seen:
+            skipped += 1
+            continue
+        seen.add(email)
+        student = s.query(User).filter_by(email=email).first()
+        if not student or student.role != Role.STUDENT.value or not student.active:
+            invalid.append(email)
+            continue
+        if s.query(Enrollment).filter_by(student_id=student.id, course_id=course.id).first():
+            skipped += 1
+            continue
+        s.add(Enrollment(student_id=student.id, course_id=course.id))
+        created += 1
+
+    log_audit(
+        s,
+        action="BULK_ENROLL",
+        target_type="course",
+        target_id=course.id,
+        details=f"Admin {admin.name} bulk-enrolled {created} students in {course.code}; skipped {skipped}, invalid {len(invalid)}",
+        user_id=admin.id,
+    )
+    s.commit()
+    return {
+        "created": created,
+        "skipped": skipped,
+        "invalid": invalid,
+        "total_processed": len(data.student_emails),
+        "message": f"Added {created} students to {course.code}; skipped {skipped} existing or repeated entries; {len(invalid)} email(s) did not match an active student account.",
+    }
 
 @app.delete("/admin/enrollments/{enrollment_id}")
 def delete_enrollment(enrollment_id: int, s: Session = Depends(db), _: User = Depends(require(Role.ADMIN))):
