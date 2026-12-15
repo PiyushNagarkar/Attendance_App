@@ -538,7 +538,7 @@ def login(data: Login, s: Session = Depends(db)):
         user = s.query(User).filter_by(email=data.email).first()
     except Exception as e:
         raise HTTPException(500, f"Database query error: {e}")
-    if not user or not pwd.verify(data.password, user.password_hash):
+    if not user or not user.active or not pwd.verify(data.password, user.password_hash):
         raise HTTPException(401, "Invalid email or password")
     token = jwt.encode({"sub": str(user.id), "exp": datetime.now(timezone.utc) + timedelta(minutes=180)}, SECRET_KEY, algorithm=ALGORITHM)
     return {"access_token": token, "role": user.role, "name": user.name}
