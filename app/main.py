@@ -548,8 +548,8 @@ def login(data: Login, s: Session = Depends(db)):
 @app.get("/admin/dashboard")
 def admin_dashboard(s: Session = Depends(db), _: User = Depends(require(Role.ADMIN))):
     return {
-        "students": s.query(User).filter_by(role="student").count(),
-        "teachers": s.query(User).filter_by(role="teacher").count(),
+        "students": s.query(User).filter_by(role="student", active=True).count(),
+        "teachers": s.query(User).filter_by(role="teacher", active=True).count(),
         "courses": s.query(Course).count(),
         "classrooms": s.query(Classroom).count(),
         "sessions": s.query(AttendanceSession).count(),
@@ -570,7 +570,7 @@ def admin_users(s: Session = Depends(db), _: User = Depends(require(Role.ADMIN))
             "device_bound_at": x.device_bound_at,
             "active": x.active,
         }
-        for x in s.query(User).order_by(User.role, User.name)
+        for x in s.query(User).filter_by(active=True).order_by(User.role, User.name)
     ]
 
 @app.post("/admin/users")
@@ -739,11 +739,27 @@ def delete_user(user_id: int, s: Session = Depends(db), admin: User = Depends(re
     user = s.get(User, user_id)
     if not user:
         raise HTTPException(404, "User not found")
-    s.query(Enrollment).filter_by(student_id=user_id).delete()
-    s.delete(user)
-    log_audit(s, action="USER_DELETE", target_type="user", target_id=user_id, details=f"Admin {admin.name} deleted user {user.name} ({user.email})", user_id=admin.id)
+    if not user.active:
+        raise HTTPException(404, "Active user not found")
+
+    # Preserve attendance and audit history that references this account.
+    # Close any sessions owned by a removed teacher so no new check-ins can
+    # be recorded against their account.
+    if user.role == Role.TEACHER.value:
+        s.query(AttendanceSession).filter_by(teacher_id=user_id, active=True).update(
+            {AttendanceSession.active: False}, synchronize_session=False
+        )
+    user.active = False
+    log_audit(
+        s,
+        action="USER_DEACTIVATE",
+        target_type="user",
+        target_id=user_id,
+        details=f"Admin {admin.name} deactivated {user.role} {user.name} ({user.email}); records retained",
+        user_id=admin.id,
+    )
     s.commit()
-    return {"message": "User deleted"}
+    return {"message": f"{user.name}'s account was deactivated. Attendance history was preserved."}
 
 @app.get("/admin/classrooms")
 def classrooms(s: Session = Depends(db), _: User = Depends(require(Role.ADMIN))):

@@ -1055,10 +1055,10 @@ function CollegeAdminPortal({ request, showNotice }) {
   }
 
   const handleDeleteUser = async (id, name) => {
-    if (!window.confirm(`Are you sure you want to delete user "${name}"?`)) return
+    if (!window.confirm(`Remove "${name}" from the active directory? Their sign-in will be disabled, and attendance history will be preserved.`)) return
     try {
-      await request(`/admin/users/${id}`, { method: 'DELETE' })
-      showNotice(`Deleted user ${name}`, 'info')
+      const result = await request(`/admin/users/${id}`, { method: 'DELETE' })
+      showNotice(result.message || `Removed ${name} from the active directory.`, 'info')
       loadAll()
     } catch (err) {
       showNotice(err.message, 'error')
