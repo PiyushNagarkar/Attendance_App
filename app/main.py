@@ -51,7 +51,11 @@ except Exception as e:
         ) from e
     raise
 
-SECRET_KEY = os.getenv("SECRET_KEY", "development-only-change-me")
+SECRET_KEY = os.getenv("SECRET_KEY")
+if not SECRET_KEY:
+    if IS_DEPLOYED:
+        raise RuntimeError("SECRET_KEY must be configured in production.")
+    SECRET_KEY = "development-only-change-me"
 ALGORITHM = "HS256"
 
 pwd = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
@@ -193,22 +197,50 @@ except Exception as e:
     print(f"Auto-migration init warning: {e}")
 
 
-# Automatic initial admin & demo seed on fresh deployment
-try:
+# Optional, explicitly configured admin bootstrap. Never create public demo credentials.
+def bootstrap_admin_from_environment():
+    bootstrap_email = os.getenv("BOOTSTRAP_ADMIN_EMAIL", "").strip().lower()
+    bootstrap_password = os.getenv("BOOTSTRAP_ADMIN_PASSWORD", "")
+    if bool(bootstrap_email) != bool(bootstrap_password):
+        raise RuntimeError("Set both BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD, or neither.")
+    if bootstrap_password and len(bootstrap_password) < 12:
+        raise RuntimeError("BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters.")
+
     with SessionLocal() as s:
-        admin_acc = s.query(User).filter_by(email="admin@attendance.app").first()
-        if not admin_acc:
-            admin_acc = User(
-                name="Campus Administrator",
-                email="admin@attendance.app",
-                password_hash=pwd.hash("Admin@12345"),
-                role=Role.ADMIN.value,
-                active=True,
-            )
-            s.add(admin_acc)
-            s.commit()
-except Exception:
-    pass
+        if bootstrap_email:
+            admin_acc = s.query(User).filter_by(email=bootstrap_email).first()
+            if admin_acc and admin_acc.role != Role.ADMIN.value:
+                raise RuntimeError("BOOTSTRAP_ADMIN_EMAIL belongs to a non-admin account; choose a dedicated admin email.")
+            if not admin_acc:
+                admin_acc = User(
+                    name=os.getenv("BOOTSTRAP_ADMIN_NAME", "Campus Administrator"),
+                    email=bootstrap_email,
+                    password_hash=pwd.hash(bootstrap_password),
+                    role=Role.ADMIN.value,
+                    active=True,
+                )
+                s.add(admin_acc)
+            else:
+                admin_acc.password_hash = pwd.hash(bootstrap_password)
+                admin_acc.active = True
+
+        # Retire any admin account that still uses a publicly documented seed password.
+        for legacy_admin in s.query(User).filter_by(role=Role.ADMIN.value).all():
+            if legacy_admin.email == bootstrap_email:
+                continue
+            try:
+                is_default_password = pwd.verify("Admin@12345", legacy_admin.password_hash)
+            except (ValueError, TypeError):
+                is_default_password = False
+            if is_default_password:
+                legacy_admin.active = False
+        s.commit()
+
+try:
+    bootstrap_admin_from_environment()
+except Exception as e:
+    print(f"Admin bootstrap configuration error: {e}")
+    raise
 
 def log_audit(s: Session, action: str, target_type: str, details: str, user_id: Optional[int] = None, target_id: Optional[int] = None):
     try:
@@ -488,7 +520,7 @@ def home():
 def healthz(s: Session = Depends(db)):
     try:
         user_count = s.query(User).count()
-        admin = s.query(User).filter_by(email="admin@attendance.app").first()
+        admin = s.query(User).filter_by(role=Role.ADMIN.value, active=True).first()
         return {
             "status": "ok",
             "users_count": user_count,

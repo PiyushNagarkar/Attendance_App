@@ -705,14 +705,6 @@ function App() {
     }
   }
 
-  // Quick fill for testing credentials
-  const fillCredentials = (roleType) => {
-    if (roleType === 'admin') {
-      setEmail('admin@attendance.app')
-      setPassword('Admin@12345')
-    }
-  }
-
   return (
     <div className="campus-app">
       {/* TOP NAVIGATION BAR */}
@@ -812,7 +804,7 @@ function App() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       type="email"
-                      placeholder="e.g. admin@attendance.app or faculty@college.edu"
+                      placeholder="Enter your institutional email"
                       required
                     />
                   </div>
@@ -833,14 +825,6 @@ function App() {
                   </button>
                 </form>
 
-                <div className="demo-accounts-box">
-                  <span className="demo-label">Quick Test Sign In:</span>
-                  <div className="demo-btns">
-                    <button type="button" className="btn-chip" onClick={() => fillCredentials('admin')}>
-                      Fill Admin Demo
-                    </button>
-                  </div>
-                </div>
               </div>
             </div>
           </div>

@@ -61,7 +61,21 @@ automatically appear in Supabase; they need to be imported separately if needed.
 
 ## Important setup
 
-Create users directly in the database only for development, or add an admin provisioning flow next. An account role is never chosen by public registration.
+### Secure admin setup
+
+The app does not create a shared demo admin account. To provision the first admin
+on Render, add `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD` as private
+environment variables. Use a dedicated admin email and a unique password with at
+least 12 characters. Deploy once to create or update that account, then remove
+both bootstrap variables and deploy again. If the old seeded admin still has its
+public demo password, startup disables that account.
+
+For local development, run `python -m app.seed_admin` to create or reset an admin
+interactively. The password is entered without being echoed or printed. Public
+registration cannot choose the admin role.
+
+Production also requires a configured `SECRET_KEY`; the development fallback is
+only used locally.
 
 `POST /student/check-in` requires a valid QR token, active session, valid course enrolment, location within the classroom geofence, acceptable GPS accuracy, and no previous attendance record for the session.
 
