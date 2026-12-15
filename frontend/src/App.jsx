@@ -1076,14 +1076,12 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
     const member = users.find((user) => user.id === id)
     const role = member?.role
     const relatedData = role === 'teacher'
-      ? 'This also permanently deletes courses assigned to them, those courses’ sessions, timetable entries, enrollments, and attendance records from those sessions.'
-      : role === 'student'
-      ? 'This also permanently deletes their enrollments, attendance marks, notifications, and account-related audit history.'
-      : 'This also permanently deletes audit history associated with this account.'
-    if (!window.confirm(`Permanently delete "${name}"? ${relatedData} This cannot be undone.`)) return
+      ? 'Their active sessions will be closed, but courses, schedules, enrollments, attendance history, and audit history will remain.'
+      : 'Their enrollments, attendance history, notifications, and audit history will remain.'
+    if (!window.confirm(`Archive "${name}"? Sign-in will be disabled and the account will leave the active directory. ${relatedData}`)) return
     try {
       const result = await request(`/admin/users/${id}`, { method: 'DELETE' })
-      showNotice(`${result.message} Removed ${result.deleted_courses || 0} courses, ${result.deleted_sessions || 0} sessions, and ${result.deleted_attendance || 0} attendance records.`, 'info')
+      showNotice(result.message || `Archived ${name}.`, 'info')
       loadAll()
     } catch (err) {
       showNotice(err.message, 'error')
