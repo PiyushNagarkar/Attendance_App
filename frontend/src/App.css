@@ -1215,11 +1215,11 @@ input:focus, select:focus {
 
 .camera-viewfinder-box {
   position: relative;
-  max-width: 480px;
+  width: min(100%, 480px);
   margin: 0 auto;
   border-radius: var(--radius-lg);
   overflow: hidden;
-  background: #000;
+  background: #111827;
   box-shadow: var(--shadow-xl);
 }
 
@@ -1228,6 +1228,7 @@ input:focus, select:focus {
   height: 300px;
   object-fit: cover;
   display: block;
+  background: #111827;
 }
 
 .scanner-overlay-grid {
@@ -1236,10 +1237,11 @@ input:focus, select:focus {
   left: 0;
   right: 0;
   bottom: 0;
-  border: 24px solid rgba(0, 0, 0, 0.5);
+  border: 24px solid rgba(0, 0, 0, 0.16);
   display: flex;
   align-items: center;
   justify-content: center;
+  pointer-events: none;
 }
 
 .laser-scanner-line {

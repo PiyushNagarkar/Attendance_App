@@ -640,6 +640,10 @@ function App() {
     try {
       setScanning(true)
       scanStartTimeRef.current = performance.now()
+      // The video element is rendered conditionally after `scanning` changes.
+      // Wait for React to mount it before asking ZXing to attach the camera.
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      if (!videoRef.current) throw new Error('Camera preview is not ready')
       const reader = new BrowserQRCodeReader()
       scanControls.current = await reader.decodeFromVideoDevice(undefined, videoRef.current, (result) => {
         if (result) {
@@ -2399,7 +2403,7 @@ function CollegeStudentPortal(p) {
             <div className="scanner-action-zone">
               {p.scanning ? (
                 <div className="camera-viewfinder-box">
-                  <video className="scanner-video" ref={p.videoRef} />
+                  <video className="scanner-video" ref={p.videoRef} autoPlay muted playsInline />
                   <div className="scanner-overlay-grid">
                     <div className="laser-scanner-line"></div>
                   </div>
@@ -2418,15 +2422,6 @@ function CollegeStudentPortal(p) {
             </div>
 
             <div className="qr-input-submit-row">
-              <div className="input-group flex-1">
-                <label>Scanned QR Token</label>
-                <input
-                  value={p.qrToken}
-                  onChange={(e) => p.setQrToken(e.target.value)}
-                  placeholder="QR token automatically populates here upon scan..."
-                />
-              </div>
-
               <button
                 className="btn btn-primary btn-lg"
                 onClick={p.checkIn}
