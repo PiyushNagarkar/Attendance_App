@@ -43,6 +43,22 @@ Set this in `.env`, then restart FastAPI:
 DATABASE_URL=postgresql+psycopg://attendance:change-this-password@localhost:5432/attendance
 ```
 
+## Render with Supabase
+
+Set `DATABASE_URL` in the Render service's environment variables to the PostgreSQL
+connection string copied from **Supabase → Connect**. For Render, use Supabase's
+**Session pooler** connection string if the direct database host is unreachable
+(the direct endpoint may require IPv6). Keep the database password private and
+URL-encode reserved characters in it. The application now refuses to start if
+its configured production database is missing or unreachable; it will not silently
+write to Render's temporary local filesystem.
+
+After deployment, open `/healthz`. It should return `db_dialect: "postgresql"`.
+If deployment fails with a database connection error, check the `DATABASE_URL`
+host, port, username, password, and SSL options against the string provided by
+Supabase. Existing records written to Render's old SQLite fallback will not
+automatically appear in Supabase; they need to be imported separately if needed.
+
 ## Important setup
 
 Create users directly in the database only for development, or add an admin provisioning flow next. An account role is never chosen by public registration.

@@ -18,7 +18,14 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sess
 from sqlalchemy.pool import NullPool
 
 load_dotenv()
-RAW_DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./attendance.db")
+# SQLite is a convenient local-development default. On Render (or any deployment
+# setting ENVIRONMENT=production), require an explicit persistent database URL.
+RAW_DATABASE_URL = os.getenv("DATABASE_URL")
+IS_DEPLOYED = os.getenv("RENDER", "").lower() == "true" or os.getenv("ENVIRONMENT", "").lower() == "production"
+if not RAW_DATABASE_URL:
+    if IS_DEPLOYED:
+        raise RuntimeError("DATABASE_URL must point to the persistent PostgreSQL database in production; refusing ephemeral SQLite.")
+    RAW_DATABASE_URL = "sqlite:///./attendance.db"
 DATABASE_URL = RAW_DATABASE_URL
 if DATABASE_URL.startswith("postgres://"):
     DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg://", 1)
@@ -35,9 +42,14 @@ try:
     with engine.connect() as _test_conn:
         pass
 except Exception as e:
-    print(f"Warning: Primary database connection failed ({e}). Falling back to SQLite.")
-    DATABASE_URL = "sqlite:///./attendance.db"
-    engine = build_engine(DATABASE_URL)
+    # Never silently route production writes to Render's ephemeral filesystem.
+    # That made successful-looking writes disappear on restart or instance change.
+    if IS_DEPLOYED or not DATABASE_URL.startswith("sqlite"):
+        raise RuntimeError(
+            "Configured database is unreachable; refusing to start with a different database. "
+            "Check DATABASE_URL and use the Supabase connection mode reachable from this host."
+        ) from e
+    raise
 
 SECRET_KEY = os.getenv("SECRET_KEY", "development-only-change-me")
 ALGORITHM = "HS256"
