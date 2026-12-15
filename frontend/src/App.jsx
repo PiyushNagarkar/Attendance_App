@@ -1066,27 +1066,26 @@ function CollegeAdminPortal({ request, showNotice }) {
     setActiveCornerIndex(index)
     showNotice(`Stand at Corner ${index + 1}... Locking GPS satellites (3-4s)...`, 'info')
 
-    acquireHighPrecisionGPS({
+    startParallelGPS({
       timeoutMs: 4500,
-      targetAccuracy: 6.0,
       onProgress: (info) => {
         showNotice(`Corner ${index + 1}: Sampling fix #${info.sampleCount} (Accuracy: ±${info.accuracy.toFixed(1)}m)...`, 'info')
       },
-      onSuccess: (pos) => {
-        const acc = pos.coords.accuracy
+      onFinish: (fix) => {
+        const acc = fix.accuracy
         setRoomForm((prev) => {
           const updated = [...prev.corners]
           updated[index] = {
             ...updated[index],
-            lat: String(pos.coords.latitude),
-            lng: String(pos.coords.longitude),
+            lat: String(fix.latitude),
+            lng: String(fix.longitude),
             accuracy: acc.toFixed(1),
           }
           return { ...prev, corners: updated }
         })
         setActiveCornerIndex(null)
         showNotice(
-          `✓ Corner ${index + 1} Locked: ${pos.coords.latitude.toFixed(6)}, ${pos.coords.longitude.toFixed(6)} (±${acc.toFixed(1)}m precision)`,
+          `✓ Corner ${index + 1} Locked: ${fix.latitude.toFixed(6)}, ${fix.longitude.toFixed(6)} (±${acc.toFixed(1)}m precision)`,
           'success'
         )
       },
