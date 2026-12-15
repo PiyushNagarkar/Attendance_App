@@ -11,6 +11,7 @@ Runnable FastAPI foundation for QR attendance, enrolment, and GPS geofence verif
 - Course attendance percentage and defaulter report
 - CSV and PDF report downloads
 - Low-attendance notifications generated when a teacher closes a session
+- Cross-platform student app scaffold with Android/iOS App Check and secure per-install storage
 
 ## Run
 
@@ -78,6 +79,10 @@ Production also requires a configured `SECRET_KEY`; the development fallback is
 only used locally.
 
 `POST /student/check-in` requires a valid QR token, active session, valid course enrolment, location within the classroom geofence, acceptable GPS accuracy, and no previous attendance record for the session.
+
+### Android and iPhone student check-in
+
+The native Expo student app and required Firebase/Render setup are documented in [`mobile/README.md`](mobile/README.md). The backend can enforce Firebase App Check on student check-ins using `APP_CHECK_ENFORCED=true`, with explicit Android/iOS Firebase App IDs in `APP_CHECK_ALLOWED_APP_IDS`. Keep enforcement disabled until the Firebase project, Render service-account secret, and native app builds are configured; enabling it makes the old website student scanner unable to submit attendance. Admin and teacher website use is unaffected.
 
 Before production: use Alembic migrations, place secrets in a secret manager, add rate limiting and audit logs.
 

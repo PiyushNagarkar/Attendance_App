@@ -884,6 +884,28 @@ input:focus, select:focus {
   transition: all 0.2s;
 }
 
+.directory-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.btn-reset-device {
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+
+.btn-reset-device:hover {
+  background: #dbeafe;
+}
+
 .btn-action-danger:hover {
   background: #dc2626;
   color: #fff;

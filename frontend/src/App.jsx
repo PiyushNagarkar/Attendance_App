@@ -1088,6 +1088,17 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
     }
   }
 
+  const handleResetDevice = async (user) => {
+    if (!window.confirm(`Reset the registered phone for ${user.name}? Their next successful mobile check-in will bind the account to the phone they use then. Attendance history will remain.`)) return
+    try {
+      const result = await request(`/admin/users/${user.id}/reset-device`, { method: 'POST' })
+      showNotice(result.message || `Device registration reset for ${user.name}.`, 'success')
+      loadAll()
+    } catch (err) {
+      showNotice(err.message, 'error')
+    }
+  }
+
   // 4-Corner Geolocation capture handler with multi-sample satellite lock
   const handleCaptureCorner = (index) => {
     setActiveCornerIndex(index)
@@ -1575,9 +1586,16 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
                       </td>
                       <td className="text-right">
                         {String(u.id) !== String(currentUserId) ? (
-                          <button className="btn-action-danger" onClick={() => handleDeleteUser(u.id, u.name)}>
-                            <Icon name="trash" size={14} />
-                          </button>
+                          <div className="directory-actions">
+                            {u.bound_device_id && (
+                              <button className="btn-reset-device" onClick={() => handleResetDevice(u)} title="Allow this account to bind a different phone">
+                                Reset device
+                              </button>
+                            )}
+                            <button className="btn-action-danger" onClick={() => handleDeleteUser(u.id, u.name)} title="Archive account">
+                              <Icon name="trash" size={14} />
+                            </button>
+                          </div>
                         ) : <span className="id-sub">Signed-in account</span>}
                       </td>
                     </tr>

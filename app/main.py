@@ -5,6 +5,7 @@ from typing import Optional
 import qrcode
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -57,6 +58,7 @@ if not SECRET_KEY:
         raise RuntimeError("SECRET_KEY must be configured in production.")
     SECRET_KEY = "development-only-change-me"
 ALGORITHM = "HS256"
+APP_CHECK_ENFORCED = os.getenv("APP_CHECK_ENFORCED", "false").lower() == "true"
 
 pwd = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
 SessionLocal = sessionmaker(bind=engine, autoflush=False)
@@ -373,6 +375,61 @@ def require(role: Role):
             raise HTTPException(403, "Insufficient permission")
         return user
     return check
+
+def require_mobile_attestation(request: Request):
+    """Require a Firebase App Check token on native student attendance requests.
+
+    Keep APP_CHECK_ENFORCED disabled until Firebase App Check is configured for
+    both native app IDs and the backend service account is installed on Render.
+    """
+    if not APP_CHECK_ENFORCED:
+        return
+
+    app_check_token = request.headers.get("X-Firebase-AppCheck", "").strip()
+    if not app_check_token:
+        raise HTTPException(401, "Use the official Attendly Campus mobile app to check in.")
+
+    firebase_admin = None
+    try:
+        import firebase_admin
+        from firebase_admin import app_check, credentials
+
+        if not firebase_admin._apps:
+            service_account_json = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON")
+            service_account_path = os.getenv("FIREBASE_SERVICE_ACCOUNT_PATH")
+            if service_account_json:
+                firebase_admin.initialize_app(
+                    credentials.Certificate(json.loads(service_account_json))
+                )
+            elif service_account_path:
+                firebase_admin.initialize_app(credentials.Certificate(service_account_path))
+            else:
+                # On Render this can use GOOGLE_APPLICATION_CREDENTIALS if set.
+                firebase_admin.initialize_app()
+
+        # Limited-use App Check tokens are consumed once, preventing replay.
+        claims = app_check.verify_token(app_check_token, consume=True)
+        if claims.get("already_consumed"):
+            raise HTTPException(401, "This app verification token was already used. Please retry.")
+        allowed_app_ids = {
+            item.strip()
+            for item in os.getenv("APP_CHECK_ALLOWED_APP_IDS", "").split(",")
+            if item.strip()
+        }
+        if not allowed_app_ids:
+            raise HTTPException(503, "Mobile app verification is not fully configured.")
+        verified_app_id = claims.get("sub") or claims.get("app_id")
+        if verified_app_id not in allowed_app_ids:
+            raise HTTPException(403, "Check-in is allowed only from the registered student mobile app.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        # Distinguish server setup errors from invalid client tokens in logs,
+        # without leaking internal Firebase details to the caller.
+        print(f"App Check verification failed: {type(exc).__name__}")
+        if firebase_admin is None or not firebase_admin._apps:
+            raise HTTPException(503, "Mobile app verification is temporarily unavailable.") from exc
+        raise HTTPException(401, "Mobile app verification failed. Update or reopen the app.") from exc
 
 def distance(a, b, c, d):
     radius = 6371000
@@ -1136,7 +1193,12 @@ def report_pdf(course_id: int, s: Session = Depends(db), teacher: User = Depends
 
 # --- STUDENT ENDPOINTS ---
 @app.post("/student/check-in")
-def checkin(data: CheckIn, s: Session = Depends(db), student: User = Depends(require(Role.STUDENT))):
+def checkin(
+    data: CheckIn,
+    s: Session = Depends(db),
+    student: User = Depends(require(Role.STUDENT)),
+    _: None = Depends(require_mobile_attestation),
+):
     row = s.query(AttendanceSession).filter(
         or_(AttendanceSession.token == data.token, AttendanceSession.prev_token == data.token),
         AttendanceSession.active == True
@@ -1156,7 +1218,13 @@ def checkin(data: CheckIn, s: Session = Depends(db), student: User = Depends(req
         else:
             raise HTTPException(409, "Attendance already recorded for this session")
 
-    # Anti-Proxy Device Hardware Binding Verification
+    # Native clients must include their Keychain/Keystore-stored installation ID
+    # once App Check enforcement is enabled.
+    if APP_CHECK_ENFORCED and not data.device_id:
+        raise HTTPException(400, "The app's secure device registration is missing. Sign in again or contact your administrator.")
+
+    # Account-to-device binding. The native app stores this ID in platform
+    # secure storage; App Check above independently verifies the authentic app.
     if data.device_id:
         if not student.bound_device_id:
             student.bound_device_id = data.device_id

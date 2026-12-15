@@ -1,0 +1,12 @@
+node_modules/
+.expo/
+dist/
+android/
+ios/
+*.jks
+*.keystore
+GoogleService-Info.plist
+google-services.json
+.env
+.env.*
+!.env.example

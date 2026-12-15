@@ -9,3 +9,4 @@ qrcode[pil]
 reportlab
 psycopg[binary]
 psycopg2-binary
+firebase-admin>=7.0.0,<8.0.0
