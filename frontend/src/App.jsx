@@ -802,6 +802,13 @@ function App() {
               <p className="hero-desc">
                 A single place for students, faculty, and administrators to manage academic attendance.
               </p>
+              <div className="auth-welcome-panel">
+                <div className="auth-welcome-icon"><Icon name="users" size={22} /></div>
+                <div>
+                  <strong>One campus. One attendance portal.</strong>
+                  <p>Sign in to continue to your student, faculty, or administrator workspace.</p>
+                </div>
+              </div>
             </div>
 
             <div className="auth-card-container">
@@ -907,6 +914,8 @@ function App() {
 function CollegeAdminPortal({ request, showNotice, currentUserId }) {
   const [tab, setTab] = useState('overview')
   const [dashboard, setDashboard] = useState(null)
+  const [dashboardLoading, setDashboardLoading] = useState(true)
+  const [dashboardLoadError, setDashboardLoadError] = useState('')
   const [users, setUsers] = useState([])
   const [usersLoading, setUsersLoading] = useState(true)
   const [usersLoadError, setUsersLoadError] = useState('')
@@ -946,6 +955,8 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
 
   const loadAll = async () => {
     setUsersLoading(true)
+    setDashboardLoading(true)
+    setDashboardLoadError('')
     const paths = [
       '/admin/dashboard',
       '/admin/users',
@@ -958,7 +969,12 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
     const values = results.map((result) => result.status === 'fulfilled' ? result.value : undefined)
     const [d, u, cl, co, en] = values
 
-    if (d !== undefined) setDashboard(d)
+    if (d !== undefined) {
+      setDashboard(d)
+      setDashboardLoadError('')
+    } else {
+      setDashboardLoadError(results[0].reason?.message || 'Dashboard totals could not be loaded.')
+    }
     if (u !== undefined) {
       setUsers(u)
       setUsersLoadError('')
@@ -983,6 +999,7 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
         : null)
       .filter(Boolean)
     if (failures.length) showNotice(`Some admin data could not be loaded — ${failures.join('; ')}`, 'error')
+    setDashboardLoading(false)
     setUsersLoading(false)
   }
 
@@ -1337,11 +1354,22 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
       {/* 1. OVERVIEW */}
       {tab === 'overview' && (
         <div className="portal-content">
+          {dashboardLoadError && (
+            <div className="admin-load-banner" role="alert">
+              <div>
+                <strong>Dashboard totals are unavailable.</strong>
+                <span> They are shown as dashes instead of zero. Check your connection and try again.</span>
+              </div>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={loadAll} disabled={dashboardLoading}>
+                {dashboardLoading ? 'Refreshing…' : 'Retry'}
+              </button>
+            </div>
+          )}
           <div className="dashboard-stats-grid">
             <div className="stat-card stat-blue">
               <div className="stat-icon-wrap"><Icon name="users" size={24} /></div>
               <div className="stat-data">
-                <div className="stat-number">{dashboard?.students ?? 0}</div>
+                <div className="stat-number">{dashboard?.students ?? (dashboardLoading ? '…' : dashboardLoadError ? '—' : 0)}</div>
                 <div className="stat-title">Enrolled Students</div>
               </div>
               <div className="stat-footer">Active student accounts</div>
@@ -1350,7 +1378,7 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
             <div className="stat-card stat-purple">
               <div className="stat-icon-wrap"><Icon name="shield" size={24} /></div>
               <div className="stat-data">
-                <div className="stat-number">{dashboard?.teachers ?? 0}</div>
+                <div className="stat-number">{dashboard?.teachers ?? (dashboardLoading ? '…' : dashboardLoadError ? '—' : 0)}</div>
                 <div className="stat-title">Faculty Members</div>
               </div>
               <div className="stat-footer">Lecturers & Professors</div>
@@ -1359,7 +1387,7 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
             <div className="stat-card stat-green">
               <div className="stat-icon-wrap"><Icon name="book" size={24} /></div>
               <div className="stat-data">
-                <div className="stat-number">{dashboard?.courses ?? 0}</div>
+                <div className="stat-number">{dashboard?.courses ?? (dashboardLoading ? '…' : dashboardLoadError ? '—' : 0)}</div>
                 <div className="stat-title">Academic Courses</div>
               </div>
               <div className="stat-footer">Active this semester</div>
@@ -1368,7 +1396,7 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
             <div className="stat-card stat-amber">
               <div className="stat-icon-wrap"><Icon name="building" size={24} /></div>
               <div className="stat-data">
-                <div className="stat-number">{dashboard?.classrooms ?? 0}</div>
+                <div className="stat-number">{dashboard?.classrooms ?? (dashboardLoading ? '…' : dashboardLoadError ? '—' : 0)}</div>
                 <div className="stat-title">Geofenced Halls</div>
               </div>
               <div className="stat-footer">Classrooms with GPS setup</div>
@@ -1377,7 +1405,7 @@ function CollegeAdminPortal({ request, showNotice, currentUserId }) {
             <div className="stat-card stat-indigo">
               <div className="stat-icon-wrap"><Icon name="qr" size={24} /></div>
               <div className="stat-data">
-                <div className="stat-number">{dashboard?.sessions ?? 0}</div>
+                <div className="stat-number">{dashboard?.sessions ?? (dashboardLoading ? '…' : dashboardLoadError ? '—' : 0)}</div>
                 <div className="stat-title">Total Sessions Held</div>
               </div>
               <div className="stat-footer">Recorded lectures</div>
