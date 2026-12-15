@@ -793,46 +793,15 @@ function App() {
           <div className="auth-hero-wrapper">
             <div className="auth-hero-intro">
               <div className="hero-pill">
-                <Icon name="sparkles" size={14} /> Next-Gen Higher-Ed Attendance
+                <Icon name="sparkles" size={14} /> Welcome to Attendly Campus
               </div>
               <h1 className="hero-heading">
-                Smart Geofenced QR <br />
-                <span className="gradient-text">Attendance for Colleges</span>
+                Campus Attendance, <br />
+                <span className="gradient-text">Made Simple</span>
               </h1>
               <p className="hero-desc">
-                Eliminate proxy attendance with 25-second rotating cryptographic QR tokens, classroom GPS geofencing, real-time live lecture rosters, and automated defaulter alerts.
+                A single place for students, faculty, and administrators to manage academic attendance.
               </p>
-
-              <div className="features-grid">
-                <div className="feat-card">
-                  <div className="feat-icon"><Icon name="qr" size={20} /></div>
-                  <div>
-                    <h4>Dynamic 25s QR</h4>
-                    <p>Rotating anti-screenshot tokens.</p>
-                  </div>
-                </div>
-                <div className="feat-card">
-                  <div className="feat-icon"><Icon name="location" size={20} /></div>
-                  <div>
-                    <h4>Classroom GPS</h4>
-                    <p>Sub-room geofence validation.</p>
-                  </div>
-                </div>
-                <div className="feat-card">
-                  <div className="feat-icon"><Icon name="overview" size={20} /></div>
-                  <div>
-                    <h4>Defaulter Reports</h4>
-                    <p>Automatic 75% threshold tracking.</p>
-                  </div>
-                </div>
-                <div className="feat-card">
-                  <div className="feat-icon"><Icon name="building" size={20} /></div>
-                  <div>
-                    <h4>Campus Setup</h4>
-                    <p>Halls, courses & faculty rosters.</p>
-                  </div>
-                </div>
-              </div>
             </div>
 
             <div className="auth-card-container">
