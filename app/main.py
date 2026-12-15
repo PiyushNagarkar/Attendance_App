@@ -14,7 +14,7 @@ from passlib.context import CryptContext
 from pydantic import BaseModel, Field
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint, create_engine, or_, text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint, create_engine, inspect, or_, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import NullPool
 
@@ -172,31 +172,37 @@ try:
 except Exception as e:
     print(f"Database init warning: {e}")
 
-# Auto-migration safety for existing tables
-try:
-    with engine.connect() as conn:
-        for col_def in [
-            ("attendance_sessions", "prev_token VARCHAR(128)"),
-            ("users", "roll_number VARCHAR(64)"),
-            ("users", "department VARCHAR(100)"),
-            ("users", "semester INTEGER"),
-            ("users", "bound_device_id VARCHAR(128)"),
-            ("users", "device_bound_at DATETIME"),
-            ("classrooms", "corners_json TEXT"),
-            ("classrooms", "buffer_m FLOAT DEFAULT 5.0"),
-            ("attendance", "sample_count INTEGER DEFAULT 1"),
-            ("attendance", "sample_spread_m FLOAT DEFAULT 0.0"),
-            ("attendance", "location_time_ms INTEGER"),
-            ("attendance", "scan_time_ms INTEGER"),
-            ("attendance", "review_reason VARCHAR(255)"),
-        ]:
-            try:
-                conn.execute(text(f"ALTER TABLE {col_def[0]} ADD COLUMN {col_def[1]}"))
-                conn.commit()
-            except Exception:
-                pass
-except Exception as e:
-    print(f"Auto-migration init warning: {e}")
+# Additive, idempotent migrations for databases created before these model fields
+# existed. Inspect first and commit each ALTER independently so one unsupported or
+# already-present column cannot leave the PostgreSQL transaction aborted.
+AUTO_MIGRATION_COLUMNS = [
+    ("attendance_sessions", "prev_token", "VARCHAR(128)"),
+    ("users", "roll_number", "VARCHAR(64)"),
+    ("users", "department", "VARCHAR(100)"),
+    ("users", "semester", "INTEGER"),
+    ("users", "bound_device_id", "VARCHAR(128)"),
+    ("users", "device_bound_at", "TIMESTAMP"),
+    ("classrooms", "corners_json", "VARCHAR(1000)"),
+    ("classrooms", "buffer_m", "FLOAT DEFAULT 5.0"),
+    ("attendance", "sample_count", "INTEGER DEFAULT 1"),
+    ("attendance", "sample_spread_m", "FLOAT DEFAULT 0.0"),
+    ("attendance", "location_time_ms", "INTEGER"),
+    ("attendance", "scan_time_ms", "INTEGER"),
+    ("attendance", "review_reason", "VARCHAR(255)"),
+]
+for table_name, column_name, column_type in AUTO_MIGRATION_COLUMNS:
+    try:
+        with engine.begin() as conn:
+            columns = {column["name"] for column in inspect(conn).get_columns(table_name)}
+            if column_name not in columns:
+                conn.execute(text(
+                    f'ALTER TABLE "{table_name}" ADD COLUMN "{column_name}" {column_type}'
+                ))
+                print(f"Database migration added {table_name}.{column_name}")
+    except Exception as e:
+        # Keep the error visible in Render logs; hiding a failed migration makes
+        # the app start with a schema that cannot serve requests.
+        print(f"Database migration failed for {table_name}.{column_name}: {e}")
 
 
 # Optional, explicitly configured admin bootstrap. Never create public demo credentials.
